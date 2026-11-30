@@ -26,6 +26,8 @@ class VoucherBalanceController extends Controller
             'shop' => $shop,
             'voucher' => $voucher,
             'notFound' => $voucher === null,
+            // Refill only on a miss so a typo can be fixed; a found code stays masked.
+            'typedCode' => $voucher === null ? $data['code'] : null,
         ]);
     }
 }

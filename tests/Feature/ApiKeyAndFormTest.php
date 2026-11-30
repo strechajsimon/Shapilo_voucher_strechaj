@@ -59,7 +59,8 @@ class ApiKeyAndFormTest extends TestCase
             ->assertSee('12,50 €')
             ->assertSee('31. 12. 2099')
             ->assertSee('Platná')
-            ->assertDontSee($voucher->code); // full code is never echoed back
+            ->assertDontSee($voucher->code) // full code is never echoed back
+            ->assertDontSee('abcd-efgh-jklm-npqr');
     }
 
     public function test_form_does_not_find_another_shops_voucher(): void
@@ -70,7 +71,8 @@ class ApiKeyAndFormTest extends TestCase
         $b = new Shop(['name' => 'B', 'slug' => 'b']);
         $b->rotateApiKey();
 
-        $this->post('/b/poukazka', ['code' => 'ABCDEFGHJKLMNPQR'])->assertOk()->assertSee('nenašli')->assertDontSee('50,00 €');
+        $this->post('/b/poukazka', ['code' => 'ABCDEFGHJKLMNPQR'])->assertOk()->assertSee('nenašli')->assertDontSee('50,00 €')
+            ->assertSee('value="ABCDEFGHJKLMNPQR"', false); // miss keeps the typed code so a typo can be fixed
         $this->get('/neexistuje/poukazka')->assertNotFound();
     }
 
@@ -100,6 +102,6 @@ class ApiKeyAndFormTest extends TestCase
         for ($i = 0; $i < 10; $i++) {
             $this->post('/ruza/poukazka', ['code' => "WRONG{$i}"])->assertOk();
         }
-        $this->post('/ruza/poukazka', ['code' => 'WRONG'])->assertTooManyRequests();
+        $this->post('/ruza/poukazka', ['code' => 'WRONG'])->assertTooManyRequests()->assertSee('Príliš veľa');
     }
 }

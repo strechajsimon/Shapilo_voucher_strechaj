@@ -14,6 +14,9 @@ services:
       DB_DATABASE: shapilo
       DB_USERNAME: shapilo
       DB_PASSWORD: shapilo-local-only
+      # Rate-limit counters off the voucher database: no extra row locks on the checkout path.
+      # ponytail: file increments are not atomic, bursts may undercount a little; use redis when limits must be exact.
+      CACHE_STORE: file
     depends_on:
       db:
         condition: service_healthy

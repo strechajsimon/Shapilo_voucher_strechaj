@@ -35,6 +35,8 @@ docker compose exec app php artisan test
 
 Testy bežia vždy na SQLite v pamäti (`force="true"` v `phpunit.xml`), takže nikdy nezmažú dáta v Postgrese.
 
+**E2E test formulára (Playwright, mimo Dockeru):** `npm install`, `npx playwright install chromium`, `npm run test:e2e`. Spustí vlastný server na `:8001` s oddelenou `database/e2e.sqlite`, takže nezasiahne vývojovú DB. Formulár skúša na desktope aj mobile (platná, zablokovaná, vypršaná, vyčerpaná poukážka, preklep, cudzí obchod, rozloženie). S nainštalovaným Edge/Chrome netreba sťahovať prehliadač: `PW_CHANNEL=msedge npm run test:e2e`.
+
 Bez Dockeru: `composer install`, `cp .env.example .env`, `php artisan key:generate`, `php artisan migrate`, `php artisan serve`. Funguje aj so SQLite.
 
 ## 2. API
@@ -127,6 +129,11 @@ Odpočíta sa `min(suma, zostatok)`. Zvyšok (`requested_amount - deducted`) dop
 | 409 | `order_conflict` | objednávka už bola uplatnená s inou sumou |
 | 409 | `order_refunded` | objednávka už bola zrušená a peniaze vrátené |
 | 422 | `voucher_blocked` / `voucher_expired` / `voucher_used_up` | poukážka sa nedá použiť |
+| 422 | `validation_failed` | zlé telo požiadavky, detail v `errors` (opraviť požiadavku, nie pýtať inú platbu) |
+| 429 | `rate_limited` | prekročený limit, počkať podľa hlavičky `Retry-After` |
+| 500 | `server_error` | chyba na našej strane (napr. DB nedostupná), bezpečné zopakovať s rovnakým číslom objednávky |
+
+Každá chyba API má rovnaký tvar `{"error": "...", "message": "..."}`, takže pokladňa sa rozhoduje podľa `error`, nie podľa textu.
 
 ### Vrátiť peniaze pri zrušení objednávky (pokladňa)
 
@@ -157,14 +164,15 @@ Pri opakovanom uplatnení (`200`) je `balance` zostatok **po pôvodnom** uplatne
 - **Refund vždy celej objednávky.** Je prirodzene idempotentný. Čiastočný refund (vrátenie jednej položky) by potreboval vlastný idempotency kľúč, viď bod 4.
 - **Refund ide aj na zablokovanú/expirovanú poukážku.** Sú to peniaze zákazníka a blok ostáva platný.
 - **História = tabuľka `redemptions`**, z ktorej sa dá zostatok kedykoľvek prepočítať (`initial - sum(nerefundované)`). Test to overuje. `balance` na poukážke je cache pod zámkom.
-- **CHECK constrainty v Postgrese** (`0 <= balance <= initial_amount`, `amount > 0`). Posledná poistka, keby chyba v kóde prešla.
+- **CHECK constrainty v Postgrese** (`0 <= balance <= initial_amount`, `0 <= amount <= requested_amount`; nula je značka zrušenej objednávky). Posledná poistka, keby chyba v kóde prešla.
+- **História sa nedá zmazať kaskádou.** Cudzie kľúče `vouchers.shop_id` a `redemptions.voucher_id` sú `RESTRICT`: zmazanie obchodu alebo poukážky s pohybmi databáza odmietne, audit peňazí nezmizne omylom.
 
 **Bezpečnosť a oddelenie obchodov**
 - **API kľúč sa ukladá iba ako SHA-256 hash.** Plný kľúč uvidí len ten, kto spustí `shop:create` (alebo `shop:rotate-key`), a to iba raz. V DB, v odpovediach API, v logoch ani v gite nie je. `api_key_hash` je v modeli `$hidden`. Testy overujú, že odpoveď na vytvorenie poukážky kľúč ani hash neobsahuje, že sa v DB ukladá iba hash a že rotácia starý kľúč zneplatní.
 - **Obchod sa určuje z API kľúča, nie z URL.** Každý dotaz ide cez `$shop->vouchers()`. Kód iného obchodu vráti rovnakú 404 ako neexistujúci kód, takže sa nedá ani zistiť, že existuje.
 - **Kódy sú unikátne v rámci obchodu**, formulár je per obchod (`/{obchod}/poukazka`).
 - **Kód poukážky = peniaze na doručiteľa.** Preto 16 znakov z abecedy bez 0/O/1/I (80 bitov, neuhádnuteľné, dobre sa opisuje z kartičky). Formulár je `POST` (kód nie je v URL, logoch servera ani histórii prehliadača), má rate limit 10/min na IP a celý kód nikdy nevypíše späť (len `••••-…-65U7`).
-- **Rate limity** 600/min na API a 10/min na formulár, každý s vlastným počítadlom. Vyťažená pokladňa tak nezablokuje formulár zákazníkom z tej istej IP.
+- **Rate limity** 600/min na API kľúč (každý obchod má vlastné počítadlo, aj keď pokladne viacerých obchodov bežia z jednej IP) plus voľný strop 6000/min na IP proti záplave náhodných kľúčov, a 10/min na formulár. Vyťažená pokladňa jedného obchodu tak nezablokuje iné obchody ani formulár zákazníkom.
 - **Docker publikuje port iba na `127.0.0.1`**, lebo lokálne beží `APP_DEBUG=true` a debug stránka by inak bola dostupná zo siete.
 
 **Ostatné**
@@ -187,7 +195,7 @@ Pri opakovanom uplatnení (`200`) je `balance` zostatok **po pôvodnom** uplatne
 | Rate limit formulára za proxy | Limit 10/min je na IP. Za load balancerom bez nastaveného `trustProxies` by všetci zákazníci zdieľali IP proxy a spolu mali 10 pokusov za minútu. Pred nasadením treba nastaviť dôveryhodné proxy podľa infraštruktúry. |
 | Kód poukážky v URL API | `/api/vouchers/{code}` znamená, že kód skončí v access logoch servera. Formulár to rieši cez POST, API kvôli čitateľnosti nie. V produkcii by som kód z access logov maskoval alebo ho presunul do tela požiadavky. |
 | Overenie Docker cesty | Na mojom stroji Docker nebol, `docker compose up` som nespustil. Audit našiel a opravil chybu (`artisan serve` bez `--no-reload` zahadzoval `DB_*` premenné). Na Linuxe navyše súbory vytvorené v kontajneri patria rootovi. |
-| Produkčný Docker image | `php artisan serve` stačí na lokál. Do produkcie FPM + nginx, `APP_DEBUG=false` (debug stránka by inak ukázala hlavičky vrátane `Authorization`). |
+| Produkčný Docker image | `php artisan serve` (4 workery, OPcache, limity v `file` cache mimo DB) stačí na lokál. Do produkcie FPM + nginx, `APP_DEBUG=false` (debug stránka by inak ukázala hlavičky vrátane `Authorization`). |
 | OpenAPI špecifikácia | Pre integrátorov pokladní by bola užitočná, tu stačí README. |
 
 ## 5. Ako som pracoval s AI

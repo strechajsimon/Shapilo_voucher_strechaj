@@ -20,7 +20,8 @@ return new class extends Migration
 
         Schema::create('vouchers', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('shop_id')->constrained()->cascadeOnDelete();
+            // Restrict, not cascade: redemptions are the money audit trail and must never vanish with a stray delete.
+            $table->foreignId('shop_id')->constrained()->restrictOnDelete();
             $table->string('code', 32);
             // All money is integer euro cents. No floats anywhere.
             $table->unsignedBigInteger('initial_amount');
@@ -36,7 +37,7 @@ return new class extends Migration
 
         Schema::create('redemptions', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('voucher_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('voucher_id')->constrained()->restrictOnDelete();
             $table->string('order_number', 64);
             $table->unsignedBigInteger('requested_amount');
             $table->unsignedBigInteger('amount');
