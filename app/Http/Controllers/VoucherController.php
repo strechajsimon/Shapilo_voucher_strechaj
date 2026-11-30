@@ -17,7 +17,8 @@ class VoucherController extends Controller
     {
         $data = $request->validate([
             'amount' => ['required', 'integer', 'min:1', 'max:'.self::MAX_AMOUNT],
-            'expires_on' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:today'],
+            // "today" in the same timezone isExpired() uses, otherwise a voucher can be born expired around midnight.
+            'expires_on' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.now(Voucher::TIMEZONE)->toDateString()],
         ]);
 
         // ponytail: 80-bit codes, a collision just hits the unique index (500); add a retry loop if it ever happens.
@@ -36,7 +37,8 @@ class VoucherController extends Controller
         $voucher = $this->find($request, $code);
 
         return response()->json($voucher->toApi() + [
-            'redemptions' => $voucher->redemptions()->oldest('id')->get()->map->toApi(),
+            // amount 0 = "cancelled before charged" marker, not a use of the voucher
+            'redemptions' => $voucher->redemptions()->where('amount', '>', 0)->oldest('id')->get()->map->toApi(),
         ]);
     }
 

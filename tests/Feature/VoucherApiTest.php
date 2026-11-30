@@ -115,6 +115,22 @@ class VoucherApiTest extends TestCase
         $this->assertLedgerConsistent($code);
     }
 
+    public function test_cancel_that_overtakes_the_redeem_blocks_the_late_redeem(): void
+    {
+        $code = $this->createVoucher(5000);
+
+        // Checkout's redeem is still in flight, the order gets cancelled first.
+        $this->api('POST', "/{$code}/refund", ['order_number' => 'A1'])->assertNotFound()->assertJson(['error' => 'redemption_not_found']);
+        $this->api('POST', "/{$code}/refund", ['order_number' => 'A1'])->assertNotFound();
+
+        // The delayed redeem finally arrives: it must not charge the cancelled order.
+        $this->api('POST', "/{$code}/redeem", ['order_number' => 'A1', 'amount' => 3000])
+            ->assertConflict()->assertJson(['error' => 'order_refunded']);
+
+        $this->api('GET', "/{$code}")->assertJson(['balance' => 5000])->assertJsonCount(0, 'redemptions');
+        $this->assertLedgerConsistent($code);
+    }
+
     public function test_blocked_voucher_cannot_be_redeemed_but_can_be_refunded(): void
     {
         $code = $this->createVoucher(5000);
@@ -140,6 +156,17 @@ class VoucherApiTest extends TestCase
         Carbon::setTestNow('2030-06-15 23:30:00');
         $this->api('POST', "/{$code}/redeem", ['order_number' => 'A2', 'amount' => 100])
             ->assertUnprocessable()->assertJson(['error' => 'voucher_expired']);
+    }
+
+    public function test_cannot_create_voucher_that_is_already_expired_in_bratislava(): void
+    {
+        // 22:30 UTC on the 15th is 00:30 on the 16th in Bratislava.
+        Carbon::setTestNow('2030-06-15 22:30:00');
+
+        $this->api('POST', '', ['amount' => 100, 'expires_on' => '2030-06-15'])
+            ->assertUnprocessable()->assertJsonValidationErrors('expires_on');
+        $this->api('POST', '', ['amount' => 100, 'expires_on' => '2030-06-16'])
+            ->assertCreated()->assertJson(['status' => 'active']);
     }
 
     public function test_show_lists_redemptions(): void

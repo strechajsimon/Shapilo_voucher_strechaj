@@ -74,6 +74,24 @@ class ApiKeyAndFormTest extends TestCase
         $this->get('/neexistuje/poukazka')->assertNotFound();
     }
 
+    public function test_shop_create_rejects_unusable_slug(): void
+    {
+        $this->assertSame(1, Artisan::call('shop:create', ['name' => '!!!']));
+        $this->assertSame(1, Artisan::call('shop:create', ['name' => 'X', '--slug' => 'a/b']));
+        $this->assertSame(0, Shop::count());
+    }
+
+    public function test_api_traffic_does_not_use_up_the_form_limit(): void
+    {
+        $shop = new Shop(['name' => 'Ruža', 'slug' => 'ruza']);
+        $key = $shop->rotateApiKey();
+
+        for ($i = 0; $i < 15; $i++) {
+            $this->withToken($key)->getJson('/api/vouchers/NOPE')->assertNotFound();
+        }
+        $this->post('/ruza/poukazka', ['code' => 'WRONG'])->assertOk();
+    }
+
     public function test_form_is_rate_limited(): void
     {
         $shop = new Shop(['name' => 'Ruža', 'slug' => 'ruza']);

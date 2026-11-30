@@ -4,7 +4,7 @@ use App\Http\Controllers\VoucherController;
 use App\Http\Middleware\AuthenticateShop;
 use Illuminate\Support\Facades\Route;
 
-Route::middleware([AuthenticateShop::class, 'throttle:600,1'])->prefix('vouchers')->group(function () {
+Route::middleware([AuthenticateShop::class, 'throttle:voucher-api'])->prefix('vouchers')->group(function () {
     // Merchant
     Route::post('/', [VoucherController::class, 'store']);
     Route::get('{code}', [VoucherController::class, 'show']);

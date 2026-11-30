@@ -122,11 +122,29 @@ class Voucher extends Model
      */
     public function refund(string $orderNumber): Redemption
     {
-        return DB::transaction(function () use ($orderNumber) {
+        $redemption = DB::transaction(function () use ($orderNumber) {
             $voucher = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            $this->balance = $voucher->balance;
 
-            $redemption = $voucher->redemptions()->where('order_number', $orderNumber)->first()
-                ?? throw new VoucherException('redemption_not_found', 'This voucher was not used on this order.', 404);
+            $redemption = $voucher->redemptions()->where('order_number', $orderNumber)->first();
+
+            if ($redemption === null) {
+                // Cancel overtook a redeem still in flight: leave a zero-amount "cancelled" marker so the late
+                // redeem gets 409 order_refunded instead of charging a cancelled order.
+                $voucher->redemptions()->create([
+                    'order_number' => $orderNumber,
+                    'requested_amount' => 0,
+                    'amount' => 0,
+                    'balance_after' => $voucher->balance,
+                    'refunded_at' => now(),
+                ]);
+
+                return null;
+            }
+
+            if ($redemption->amount === 0) {
+                return null; // marker from an earlier cancel, nothing was ever charged
+            }
 
             if ($redemption->refunded_at === null) {
                 $voucher->balance += $redemption->amount;
@@ -137,6 +155,9 @@ class Voucher extends Model
 
             return $redemption;
         });
+
+        // Thrown after commit, so the marker above is kept.
+        return $redemption ?? throw new VoucherException('redemption_not_found', 'This voucher was not used on this order.', 404);
     }
 
     public function toApi(): array

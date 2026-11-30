@@ -139,7 +139,9 @@ curl -X POST http://localhost:8000/api/vouchers/4VX2-YEJP-F6R8-65U7/refund \
 {"order_number": "OBJ-1001", "currency": "EUR", "refunded": 3000, "balance": 3000, "refunded_at": "..."}
 ```
 
-Vráti celú sumu, ktorá sa z poukážky na túto objednávku stiahla. Opakované volanie nič nevráti druhýkrát. `404 redemption_not_found`, ak poukážka na objednávke nebola.
+Vráti celú sumu, ktorá sa z poukážky na túto objednávku stiahla. Opakované volanie nič nevráti druhýkrát. `404 redemption_not_found`, ak poukážka na objednávke nebola. Zrušenie sa však zapamätá: ak neskôr dorazí oneskorené uplatnenie tej istej objednávky (napr. po timeoute), dostane `409 order_refunded` a nič sa nestiahne.
+
+Pri opakovanom uplatnení (`200`) je `balance` zostatok **po pôvodnom** uplatnení, nie aktuálny. Aktuálny zostatok vráti `GET /api/vouchers/{code}`.
 
 ### Formulár pre zákazníka
 
@@ -158,11 +160,12 @@ Vráti celú sumu, ktorá sa z poukážky na túto objednávku stiahla. Opakovan
 - **CHECK constrainty v Postgrese** (`0 <= balance <= initial_amount`, `amount > 0`). Posledná poistka, keby chyba v kóde prešla.
 
 **Bezpečnosť a oddelenie obchodov**
-- **API kľúč sa ukladá iba ako SHA-256 hash.** Plný kľúč uvidí len ten, kto spustí `shop:create` (alebo `shop:rotate-key`), a to iba raz. V DB, v odpovediach API, v logoch ani v gite nie je. `api_key_hash` je v modeli `$hidden`. Testy overujú, že odpoveď API kľúč ani hash neobsahuje a že rotácia starý kľúč zneplatní.
+- **API kľúč sa ukladá iba ako SHA-256 hash.** Plný kľúč uvidí len ten, kto spustí `shop:create` (alebo `shop:rotate-key`), a to iba raz. V DB, v odpovediach API, v logoch ani v gite nie je. `api_key_hash` je v modeli `$hidden`. Testy overujú, že odpoveď na vytvorenie poukážky kľúč ani hash neobsahuje, že sa v DB ukladá iba hash a že rotácia starý kľúč zneplatní.
 - **Obchod sa určuje z API kľúča, nie z URL.** Každý dotaz ide cez `$shop->vouchers()`. Kód iného obchodu vráti rovnakú 404 ako neexistujúci kód, takže sa nedá ani zistiť, že existuje.
 - **Kódy sú unikátne v rámci obchodu**, formulár je per obchod (`/{obchod}/poukazka`).
 - **Kód poukážky = peniaze na doručiteľa.** Preto 16 znakov z abecedy bez 0/O/1/I (80 bitov, neuhádnuteľné, dobre sa opisuje z kartičky). Formulár je `POST` (kód nie je v URL, logoch servera ani histórii prehliadača), má rate limit 10/min na IP a celý kód nikdy nevypíše späť (len `••••-…-65U7`).
-- **Rate limit na API** 600 požiadaviek/min.
+- **Rate limity** 600/min na API a 10/min na formulár, každý s vlastným počítadlom. Vyťažená pokladňa tak nezablokuje formulár zákazníkom z tej istej IP.
+- **Docker publikuje port iba na `127.0.0.1`**, lebo lokálne beží `APP_DEBUG=true` a debug stránka by inak bola dostupná zo siete.
 
 **Ostatné**
 - Laravel 13 namiesto 12: `composer create-project` dnes nainštaluje 13, zadanie hovorí „12 alebo novší“.
@@ -181,6 +184,9 @@ Vráti celú sumu, ktorá sa z poukážky na túto objednávku stiahla. Opakovan
 | Test súbežnosti na reálnom Postgrese | Testy bežia na SQLite (jeden proces, zámky sú tam no-op). Doplnil by som test s dvoma paralelnými spojeniami proti Postgresu v CI. |
 | Viac mien, časové pásmo per obchod | Zadanie hovorí o eurách. Časové pásmo je zatiaľ konštanta `Voucher::TIMEZONE`. |
 | Audit log blokovaní, notifikácie, export pre účtovníctvo | Predaná poukážka je účtovne záväzok. Účtovník bude chcieť prehľad nevyčerpaných zostatkov. |
+| Rate limit formulára za proxy | Limit 10/min je na IP. Za load balancerom bez nastaveného `trustProxies` by všetci zákazníci zdieľali IP proxy a spolu mali 10 pokusov za minútu. Pred nasadením treba nastaviť dôveryhodné proxy podľa infraštruktúry. |
+| Kód poukážky v URL API | `/api/vouchers/{code}` znamená, že kód skončí v access logoch servera. Formulár to rieši cez POST, API kvôli čitateľnosti nie. V produkcii by som kód z access logov maskoval alebo ho presunul do tela požiadavky. |
+| Overenie Docker cesty | Na mojom stroji Docker nebol, `docker compose up` som nespustil. Audit našiel a opravil chybu (`artisan serve` bez `--no-reload` zahadzoval `DB_*` premenné). Na Linuxe navyše súbory vytvorené v kontajneri patria rootovi. |
 | Produkčný Docker image | `php artisan serve` stačí na lokál. Do produkcie FPM + nginx, `APP_DEBUG=false` (debug stránka by inak ukázala hlavičky vrátane `Authorization`). |
 | OpenAPI špecifikácia | Pre integrátorov pokladní by bola užitočná, tu stačí README. |
 

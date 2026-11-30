@@ -13,4 +13,5 @@ RUN chmod +x /usr/local/bin/entrypoint
 
 EXPOSE 8000
 ENTRYPOINT ["entrypoint"]
-CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
+# --no-reload: otherwise `serve` strips non-whitelisted env vars (DB_*) from the web worker and it falls back to .env.
+CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000", "--no-reload"]

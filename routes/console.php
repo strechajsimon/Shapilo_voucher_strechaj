@@ -7,6 +7,12 @@ use Illuminate\Support\Str;
 Artisan::command('shop:create {name} {--slug=}', function (string $name) {
     $slug = $this->option('slug') ?: Str::slug($name);
 
+    if (! preg_match('/^[a-z0-9]+(-[a-z0-9]+)*$/', $slug)) {
+        $this->error("Invalid slug '{$slug}'. Use lowercase letters, digits and dashes, e.g. --slug=moj-obchod.");
+
+        return 1;
+    }
+
     if (Shop::where('slug', $slug)->exists()) {
         $this->error("Shop '{$slug}' already exists. Use shop:rotate-key {$slug} for a new key.");
 

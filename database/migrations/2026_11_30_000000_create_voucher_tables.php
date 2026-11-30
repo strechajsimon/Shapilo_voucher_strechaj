@@ -50,7 +50,7 @@ return new class extends Migration
 
         if (DB::getDriverName() === 'pgsql') {
             DB::statement('ALTER TABLE vouchers ADD CONSTRAINT vouchers_balance_range CHECK (balance >= 0 AND balance <= initial_amount AND initial_amount > 0)');
-            DB::statement('ALTER TABLE redemptions ADD CONSTRAINT redemptions_amount_positive CHECK (amount > 0 AND amount <= requested_amount)');
+            DB::statement('ALTER TABLE redemptions ADD CONSTRAINT redemptions_amount_range CHECK (amount >= 0 AND amount <= requested_amount)');
         }
     }
 
