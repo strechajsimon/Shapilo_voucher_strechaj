@@ -198,6 +198,8 @@ Pri opakovanom uplatnení (`200`) je `balance` zostatok **po pôvodnom** uplatne
 | Produkčný Docker image | `php artisan serve` (4 workery, OPcache, limity v `file` cache mimo DB) stačí na lokál. Do produkcie FPM + nginx, `APP_DEBUG=false` (debug stránka by inak ukázala hlavičky vrátane `Authorization`). |
 | OpenAPI špecifikácia | Pre integrátorov pokladní by bola užitočná, tu stačí README. |
 
+Kompletný zoznam otvorených nálezov z auditu (s prioritou a návrhom riešenia) je v [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+
 ## 5. Ako som pracoval s AI
 
 Celé som to robil s Claude Code (Claude Opus) v desktop aplikácii. Postup:
@@ -205,9 +207,13 @@ Celé som to robil s Claude Code (Claude Opus) v desktop aplikácii. Postup:
 1. Zadanie som dal AI celé a nechal ho navrhnúť dátový model a API. Potom som prešiel rozhodnutia, ktoré v zadaní nie sú (idempotencia, centy, zámky, oddelenie obchodov).
 2. Počas práce som doplnil požiadavky: formulár má vizuálne sedieť so shapilo.com (AI si cez prehliadač prečítalo fonty a farby z webu) a API kľúče má vidieť iba ten, kto ich vidieť má.
 3. AI napísalo kód a testy, overilo API cez `curl` a formulár v prehliadači a skontrolovalo, že do gitu nejde `.env`, databáza ani žiadny kľúč.
+4. Potom som nechal hotovú prácu kontrolovať samostatnými AI revíziami: viacagentový audit kódu (bezpečnosť, súbežnosť, API kontrakt, testy), revíziu dizajnu formulára a kontrolu prístupnosti. Nálezy som prechádzal a rozhodol, čo opraviť. Opravy majú testy, ktoré bez opravy padajú (overené cez `git stash`). Čo ostalo otvorené, je v [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+5. Nakoniec Playwright E2E test formulára a ručné otestovanie API aj formulára podľa krokového návodu.
 
-Export konverzácie: _(doplniť)_
+AI som nebral ako autoritu: pri každom rozhodnutí nad rámec zadania (idempotencia cez číslo objednávky, refund pred uplatnením, rate limit podľa kľúča) som chcel vidieť dôvod a test.
+
+Export konverzácie poskytnem na požiadanie.
 
 ## 6. Koľko času som reálne strávil
 
-_(doplniť)_
+Približne 6 hodín: 30. 11. popoludní a večer (návrh, implementácia, audit a opravy; commity 17:05 až 22:02) a 1. 12. dopoludnia (ručné testovanie, E2E test, finálne úpravy README).
